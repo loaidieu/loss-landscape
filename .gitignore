@@ -1,0 +1,5 @@
+runs/
+data/mnist/
+__pycache__/
+.pytest_cache/
+*.pyc

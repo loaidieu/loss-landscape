@@ -1,0 +1,126 @@
+\documentclass{article}
+
+\usepackage[final]{neurips_2025}
+
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{xcolor}         % colors
+
+\graphicspath{{figures/}}
+% Every number below that comes from an experiment is a macro written by
+% scripts/make_report_assets.py from the saved results (red [pending] = not run yet).
+\input{generated/numbers.tex}
+
+\title{Progress Report: What Do Loss-Landscape Plots Actually Show?\\
+\large Re-implementing and stress-testing Li et al.\ (2018) on an MLP and a small transformer}
+
+\author{%
+ Burhan \textit{[surname]} \quad \textit{[teammate names]}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We re-implement, in NumPy only, the loss-landscape visualizations of \citet{li2018visualizing} (1-D interpolation, 2-D slices along normalized random directions, PCA projections of training trajectories) for an MLP on MNIST and a 2-layer character-level transformer. We ask how much of each picture reflects the network and how much reflects how it was drawn. So far, using exact directional curvature as a scale-free probe, filter normalization exactly cancels symmetries that rescale whole filters but not those acting across filters. Plotting choices change the apparent width of the same minimum. PCA trajectory planes hold most of a path's variance yet miss most of the late-training displacement (\tTrajResidLate{} in the transformer's second half).
+\end{abstract}
+
+\section{Introduction}
+Whether minima are ``flat'' or ``sharp'' is central to how we reason about generalization \citep{hochreiter1997flat,keskar2017large}. The loss is a function of $n\!\approx\!10^5$ parameters here, so every picture of it is a \emph{slice}: the loss restricted to a line or plane. \citet{li2018visualizing} popularized such slices with filter-normalized random directions, meant to remove the scale ambiguity that lets equivalent networks look arbitrarily sharp or flat \citep{dinh2017sharp}. We re-implement these tools and ask: \emph{which features of a loss-landscape plot are properties of the network, and which are produced by the choice of centre, directions, normalization and plotting scale?} A 2-D slice is never the landscape; our goal is to make precise what it does and does not show.
+
+\paragraph{Contributions so far.}
+\begin{itemize}
+\item A NumPy-only implementation (hand-written backpropagation, checked against finite differences) of an MLP, a pre-LN transformer, 1-D/2-D slicing with four direction normalizations, and trajectory projection, with 13 correctness tests.
+\item A scale-free test, based on exact directional curvature $d^\top H d$, of which network symmetries each normalization cancels (Table~\ref{tab:sym}); train-vs-validation statistics over independent directions (Table~\ref{tab:tv}); and diagnostics of how faithful trajectory plots are (Fig.~\ref{fig:traj}).
+\item Two implementation pitfalls that silently distort landscape plots (Sec.~\ref{sec:concl}).
+\end{itemize}
+
+\section{Literature Review}
+\citet{goodfellow2015qualitatively} introduced 1-D interpolation between initialization and solution; \citet{li2018visualizing} added 2-D slices along filter-normalized random directions, related their shape to architecture, and projected trajectories onto PCA directions. Flat minima were linked to generalization by \citet{hochreiter1997flat} and to small-batch training by \citet{keskar2017large}. \citet{dinh2017sharp} showed that ReLU (and BatchNorm, \citealp{ioffe2015batch}) reparametrizations change sharpness without changing the function, and \citet{andriushchenko2023modern} find that even reparametrization-invariant sharpness correlates poorly with generalization, notably for transformers. Hessian spectra consist of a near-zero bulk plus a few outliers \citep{sagun2017empirical,ghorbani2019investigation}, so random directions mostly probe the bulk; sharpness also grows during training \citep{cohen2021gradient}. PCA of a high-dimensional random walk also concentrates its variance in a few components \citep{antognini2018pca}. Barriers between independently trained solutions motivated work on mode connectivity \citep{garipov2018loss,draxler2018essentially,frankle2020linear}, and many vanish once permutation symmetry is removed \citep{entezari2022role,ainsworth2023git}. Our models are an MNIST MLP \citep{lecun1998gradient} and a small pre-LN transformer \citep{vaswani2017attention,xiong2020layer}.
+
+\section{Methodology}
+\paragraph{Slices and normalizations.} Given a centre $\theta^*$ (a checkpoint) and directions $\delta,\eta$, we evaluate $f(\alpha,\beta)=L(\theta^*+\alpha\delta+\beta\eta)$ on a grid, and $L((1-\alpha)\theta_A+\alpha\theta_B)$ for interpolation. Gaussian directions are rescaled by one of four schemes: \emph{none}; \emph{global} ($\|\delta\|=\|\theta^*\|$); \emph{layer} (per tensor); or \emph{filter} ($\delta_{l,j}\leftarrow\delta_{l,j}\|\theta^*_{l,j}\|/\|\delta_{l,j}\|$ per filter $j$, \citealp{li2018visualizing}). Here a filter is a column of $W$ in $xW$ (a row for embedding tables), and biases and LayerNorm parameters are not perturbed. If a symmetry multiplies a whole filter by $c_j>0$, its normalized direction scales by the same $c_j$, so $\theta'_j+\alpha\delta'_j=c_j(\theta_j+\alpha\delta_j)$ and the slice is \emph{exactly} unchanged. This holds for per-filter BatchNorm scaling and for rescaling matching columns of $W_Q$ and $W_K$, but not for symmetries acting \emph{across} filters (the outgoing rows of a ReLU unit; the rows of $W_O$).
+
+\paragraph{Probes.} We measure how sharply a slice bends by the directional curvature $\kappa=d^\top Hd$ ($=f''(0)$), computed from a central difference of exact float64 gradients with relative step $10^{-7}$. For trajectories we take the PCA of $\{\theta_i-\theta_N\}$ over all checkpoints, project each checkpoint onto a plane through $\theta_N$ by least squares, and report the relative residual $r_i=\|x_i-\hat x_i\|/\|x_i\|$ of $x_i=\theta_i-\theta_N$. A Gaussian random walk with the same number of steps and dimensions is the control.
+
+\paragraph{Models, data, training.} \emph{MLP}: 784--128--128--10 ReLU (118{,}282 parameters); SGD with momentum 0.9, learning rate 0.05 ($\times0.1$ at epochs 15 and 25), 30 epochs, batch 64 (4096 for large-batch runs), weight decay $5\cdot10^{-4}$ or 0. MNIST is split 55k/5k (train/validation) with the test set untouched; the main run reaches \mValAcc\% validation accuracy. \emph{Transformer}: 2 pre-LN blocks, $d=64$, 4 heads, MLP width 256, context 64, GELU (115{,}931 parameters); AdamW (learning rate $3\cdot10^{-3}$, cosine schedule, weight decay 0.1), 3{,}000 steps of 32 windows, on Newton's \emph{Opticks} (public domain, 91 characters; first 90\% train, last 10\% validation). Training loss falls from \tInitA{} ($=\ln 91$) to \tInitB{}. \emph{Evaluation} uses fixed subsets (5{,}000 train and 5{,}000 validation images; 128 windows of 64 characters per split) and grids of $31^2$ (MLP) and $17^2$ (transformer) points on $[-1,1]^2$. Only NumPy, SciPy and Matplotlib are used.
+
+\section{Experimental Results (preliminary)}
+\paragraph{Normalization vs.\ exact symmetries.} We build networks that compute \emph{exactly the same function} as the trained one by rescaling weights, and compare their mean curvature along the same raw random draws (Table~\ref{tab:sym}; a ratio of 1 means invariant). As argued in Sec.~3, layer and filter normalization cancel uniform per-layer rescaling, only filter normalization cancels per-column $Q/K$ rescaling, and nothing cancels per-neuron ReLU or $V/O$ rescaling. For per-neuron rescaling, filter normalization changes the apparent curvature by a factor of \symNeuronFilter{}, against \symNeuronNone{} with no normalization at all.
+
+\begin{table}[h]
+\centering\small
+\caption{Ratio of mean directional curvature $\kappa$ between a function-preserving rescaled network and the original, along the same raw random directions (MLP: 8 directions, transformer: 4). Bold $1$ = exactly invariant. Uniform rescaling uses factors $\times4$ and $\times\frac14$ on alternate hidden layers; per-neuron and per-dimension factors are drawn log-uniformly from $[\frac14,4]$.}
+\label{tab:sym}
+\input{generated/tab_symmetry.tex}
+\end{table}
+
+\paragraph{Plotting scale.} Fig.~\ref{fig:scale} draws one slice of \scaleSource{} four ways. Linear levels merge everything near the minimum into one blank region, log levels reveal a nested bowl, clipped colours suggest a plateau with sharp walls, and zooming to $\pm0.2$ makes the minimum look broad. We therefore fix and report levels, colour limits and ranges across every set of compared panels.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_scale.pdf}
+\caption{The same 2-D slice of training loss (\scaleSource{}) under different plotting choices. (c) clips colours at the 30th percentile of the grid.}
+\label{fig:scale}
+\end{figure}
+
+\paragraph{Training vs.\ validation loss around checkpoints.} A single random plane put the validation minimum $\approx0.15$ from the final MNIST checkpoint. Table~\ref{tab:tv} repeats the test over 5 independent directions per checkpoint on a finer 1-D grid (41 points on $[-0.5,0.5]$). For the transformer, both minima sit at the checkpoint (to the 0.025 grid spacing) from step 1000 on. So along random directions the trained point also minimizes validation loss, despite a train--validation gap of 0.34. Curvature grows by more than an order of magnitude during training, consistent with progressive sharpening \citep{cohen2021gradient}, and validation curvature tracks it. For the MNIST MLP, the checkpoint is not even a minimum of the \emph{training} loss during the high-learning-rate phase: at epochs 1, 5 and 15 the training minimum lies on average \tvTrainAlphaEarly{} away. Once the learning rate has decayed (epoch 30), the training minimum is at the checkpoint (\tvTrainAlphaLast{}), while the validation minimum is off-centre in \tvValOff{} of 5 directions (on average \tvValAlphaLast{} away and \tvValDropLast\% lower) and validation curvature is \tvKappaRatio$\times$ training curvature.
+Interpolating between the batch-64 and batch-4096 MNIST solutions (no weight decay, same initialization) reveals a barrier: training loss rises from \mSbLbA{} and \mSbLbB{} at the endpoints to \mSbLbMax{}.
+
+\begin{table}[h]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Training vs.\ validation loss around checkpoints, over 5 independent filter-normalized directions (mean{\scriptsize$\pm$}s.d.). $|\alpha^*|$: distance of the slice minimum from the checkpoint; val.\ drop: how much lower the validation minimum is than the checkpoint's validation loss; $\kappa$: curvature at the checkpoint.}
+\label{tab:tv}
+\input{generated/tab_trainval.tex}
+\end{table}
+
+\paragraph{Random vs.\ trajectory-derived directions.} Fig.~\ref{fig:traj} projects the transformer's 61 checkpoints onto three planes through the final point. On a random filter-normalized plane the whole path spans $\sim$\tTrajRandRange{}, invisible at the usual $\pm1$ scale. The PCA plane, whose first axis is essentially the init$\to$final direction, holds \tTrajEvrTwo{} of the variance. But a random walk of the same size already gives \tTrajWalk{}, and the plane misses a median \tTrajResid{} of each checkpoint's displacement (\tTrajResidLate{} in the second half). The large early moves dominate the variance, so the descent is drawn faithfully while late training collapses onto the final point. For the MNIST MLP the numbers are \mTrajEvrTwo{} (variance), \mTrajWalk{} (random walk) and \mTrajResid{} (median residual).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_trajectory.pdf}
+\caption{Transformer training trajectory (61 checkpoints; $\bullet$ init, $\star$ final) projected onto (a) the top-2 PCA plane, over training-loss contours, and (b) a random filter-normalized plane (note the $10^{-3}$ scale). (c) Relative residual $r_i$: the fraction of each checkpoint's displacement from the final point that lies outside each plane.}
+\label{fig:traj}
+\end{figure}
+
+\paragraph{Paper claims on batch size; extension.} \citet{li2018visualizing} report that with raw directions the sharpness ordering of small- vs.\ large-batch minima flips under weight decay (their Fig.~2), while filter-normalized plots consistently favour small batches (their Fig.~3). In our MLP runs (Appendix, Table~\ref{tab:sharp}) weight decay shrinks the small-batch weights, but the raw-direction flip does not appear, and the filter-normalized ordering agrees with the paper. At equal epochs the large-batch runs take $\approx60\times$ fewer steps and end at higher training loss, a confound we will remove.
+For the optional extension, interpolating between two independently initialized MLPs (seeds 0 and 1) raises training loss to \mXMax{} (endpoints \mXA{} and \mXB{}) and drops validation accuracy to \mXAccMin\%. This is the kind of barrier that permutation alignment removes \citep{entezari2022role,ainsworth2023git}.
+
+
+
+\paragraph{Reproducibility.} All seeds are fixed; \texttt{scripts/run\_all.sh} regenerates every result and writes every number in this report from saved results. Compute is CPU only: about 20 minutes for the MLP suite on a laptop and about 75 minutes for the transformer on 2 cores.
+
+\section{Concluding Remarks}\label{sec:concl}
+We have a tested pipeline and preliminary results for every required experiment on both models. The machinery is sound but easy to over-read: normalization fixes only some scale ambiguities, plotting choices change apparent widths, and trajectory plots hide most of late training.
+
+\paragraph{Challenges and changes.} (i)~Without JAX in our environment, we wrote backpropagation by hand and verified it numerically. (ii)~Directions were first drawn from the same random stream as the initialization, so ``random direction 0'' was the normalized initial weights; a cosine-similarity check exposed it. (iii)~Finite-difference curvature with a relative step of $10^{-4}$ is badly wrong for ReLU networks, because units switch on and off inside the step (2.30 instead of 0.116); steps of $10^{-6}$--$10^{-8}$ agree to five digits. (iv)~The raw-direction flip did not reproduce.
+
+\paragraph{Limitations and future work.} Every plot is a slice through one point; we use 5--10 directions, one training seed per configuration and coarse transformer grids. Plan for the final report: (1)~3 training seeds, with large-batch models trained to matched training loss; (2)~finer transformer grids; (3)~extreme Hessian eigenvalues (Lanczos, implemented); (4)~permutation alignment for the extension.
+\textit{[Work split: to be completed by the team.]}
+
+\bibliographystyle{plainnat}\bibliography{bib}
+
+\appendix
+\section{Additional results}
+\begin{table}[h!]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Final MLPs: weight norm, losses, validation accuracy, and mean curvature over 10 random directions (raw and filter-normalized; mean{\scriptsize$\pm$}s.d.).}
+\label{tab:sharp}
+\input{generated/tab_sharpness.tex}
+\end{table}
+The two large-batch runs are nearly the same model: over only $\approx$420 steps, weight decay shrinks the weights by about 5\%. Flatness tracks validation \emph{accuracy} here but not validation \emph{loss}. The batch-64 run without weight decay is flat and accurate, yet it has the highest validation loss, because its large weights make its few errors very confident.
+
+\input{checklist}
+
+\end{document}

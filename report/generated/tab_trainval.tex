@@ -1,0 +1,14 @@
+\begin{tabular}{lccccc}
+\toprule
+Checkpoint & $|\alpha^*_{\text{train}}|$ & $|\alpha^*_{\text{val}}|$ & val.\ drop (\%) & $\kappa_{\text{train}}$ & $\kappa_{\text{val}}$ \\
+\midrule
+MLP, epoch 1 & 0.055{\scriptsize$\pm$0.029} & 0.035{\scriptsize$\pm$0.03} & 0.26{\scriptsize$\pm$0.23} & 0.414{\scriptsize$\pm$0.057} & 0.429{\scriptsize$\pm$0.043} \\
+MLP, epoch 5 & 0.05{\scriptsize$\pm$0.035} & 0.095{\scriptsize$\pm$0.043} & 1.1{\scriptsize$\pm$0.85} & 0.305{\scriptsize$\pm$0.035} & 0.337{\scriptsize$\pm$0.023} \\
+MLP, epoch 15 & 0.065{\scriptsize$\pm$0.041} & 0.06{\scriptsize$\pm$0.058} & 0.58{\scriptsize$\pm$0.69} & 0.166{\scriptsize$\pm$0.035} & 0.214{\scriptsize$\pm$0.026} \\
+MLP, epoch 30 & 0.005{\scriptsize$\pm$0.01} & 0.075{\scriptsize$\pm$0.042} & 0.61{\scriptsize$\pm$0.58} & 0.062{\scriptsize$\pm$0.0086} & 0.15{\scriptsize$\pm$0.024} \\
+\midrule
+Transf., step 250 & 0.03{\scriptsize$\pm$0.01} & 0.03{\scriptsize$\pm$0.01} & 0.048{\scriptsize$\pm$0.046} & 2.55{\scriptsize$\pm$0.22} & 2.5{\scriptsize$\pm$0.27} \\
+Transf., step 1000 & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 26.1{\scriptsize$\pm$4.8} & 24{\scriptsize$\pm$5.4} \\
+Transf., step 3000 & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 43.5{\scriptsize$\pm$7.7} & 48.1{\scriptsize$\pm$13} \\
+\bottomrule
+\end{tabular}
