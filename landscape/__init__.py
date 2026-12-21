@@ -1,12 +1,6 @@
-"""Loss-landscape visualization toolkit (NumPy only).
+"""Loss landscape code for our course project (NumPy only).
 
-Modules
--------
-params      parameter dicts, flatten/unflatten, checkpoint I/O
-directions  random / normalized / PCA directions, trajectory projection
-surfaces    1-D interpolation and 1-D / 2-D slices
-plotting    contour, surface and trajectory figures
-data        MNIST, UCI-digits stand-in, character-level text
-optim       SGD (momentum, coupled L2) and AdamW; LR schedules
-models.mlp, models.transformer   models with hand-written backprop
+The method itself is in directions.py (random and PCA directions, normalization),
+surfaces.py (1-D and 2-D slices) and hessian.py (curvature). The rest is the two
+models, data loading, training helpers and plotting.
 """

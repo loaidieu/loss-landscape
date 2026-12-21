@@ -1,29 +1,25 @@
-"""ReLU multilayer perceptron with hand-written backprop (NumPy only).
+"""ReLU MLP with a hand-written backward pass.
 
-Parameters: ``W{l}`` of shape (fan_in, fan_out) and ``b{l}`` of shape (fan_out,),
-for l = 0..L-1; the forward pass is ``h_{l+1} = relu(h_l @ W_l + b_l)`` with no
-ReLU on the last layer. Loss = mean softmax cross-entropy.
+Parameters are W0, b0, W1, b1, ... with W{l} of shape (fan_in, fan_out).
+Forward: h_{l+1} = relu(h_l @ W_l + b_l), no ReLU after the last layer.
+Loss: mean softmax cross-entropy.
 """
-from __future__ import annotations
-
 import numpy as np
-
-from ..params import ParamSpec
 
 
 def init(sizes, seed=0, dtype=np.float32):
-    """He-normal weights, zero biases. ``sizes`` e.g. (784, 128, 128, 10)."""
+    # He init for the weights, zero biases. sizes is e.g. (784, 128, 128, 10)
     rng = np.random.default_rng(seed)
     p = {}
-    for l, (fi, fo) in enumerate(zip(sizes[:-1], sizes[1:])):
-        p[f"W{l}"] = (rng.standard_normal((fi, fo)) * np.sqrt(2.0 / fi)).astype(dtype)
-        p[f"b{l}"] = np.zeros(fo, dtype=dtype)
+    for l, (fan_in, fan_out) in enumerate(zip(sizes[:-1], sizes[1:])):
+        p[f"W{l}"] = (rng.standard_normal((fan_in, fan_out)) * np.sqrt(2.0 / fan_in)).astype(dtype)
+        p[f"b{l}"] = np.zeros(fan_out, dtype=dtype)
     return p
 
 
 def spec(params):
-    return {k: (ParamSpec("weight", 1) if k.startswith("W") else ParamSpec("bias"))
-            for k in params}
+    # filter axis of each tensor: the columns of W are the filters, biases have none
+    return {k: (1 if k.startswith("W") else None) for k in params}
 
 
 def n_layers(params):
@@ -36,9 +32,10 @@ def log_softmax(z):
 
 
 def forward(params, X):
+    # returns the logits and the activations of every layer (needed for backprop)
     L = n_layers(params)
-    hs = [X]
     h = X
+    hs = [X]
     for l in range(L):
         z = h @ params[f"W{l}"] + params[f"b{l}"]
         h = np.maximum(z, 0) if l < L - 1 else z
@@ -51,35 +48,38 @@ def loss_and_grad(params, X, y):
     lp = log_softmax(logits)
     n = len(y)
     loss = -lp[np.arange(n), y].mean()
+
+    # gradient of the mean cross-entropy w.r.t. the logits: (softmax - onehot) / n
     g = np.exp(lp)
     g[np.arange(n), y] -= 1.0
     g /= n
+
     grads = {}
-    L = n_layers(params)
-    for l in reversed(range(L)):
-        h_in = hs[l]
-        grads[f"W{l}"] = h_in.T @ g
+    for l in reversed(range(n_layers(params))):
+        grads[f"W{l}"] = hs[l].T @ g
         grads[f"b{l}"] = g.sum(axis=0)
         if l > 0:
-            g = (g @ params[f"W{l}"].T) * (hs[l] > 0)
+            g = (g @ params[f"W{l}"].T) * (hs[l] > 0)  # back through the ReLU
     return float(loss), grads
 
 
 def evaluate(params, X, y, batch=10000):
-    tot_loss, correct = 0.0, 0
+    # (mean loss, accuracy), log-softmax done in float64
+    total_loss = 0.0
+    correct = 0
     for i in range(0, len(X), batch):
         logits, _ = forward(params, X[i:i + batch])
         lp = log_softmax(logits.astype(np.float64))
         yb = y[i:i + batch]
-        tot_loss += -lp[np.arange(len(yb)), yb].sum()
+        total_loss += -lp[np.arange(len(yb)), yb].sum()
         correct += int((lp.argmax(axis=1) == yb).sum())
-    return tot_loss / len(X), correct / len(X)
+    return total_loss / len(X), correct / len(X)
 
 
 def rescale_neurons(params, layer, factors):
-    """Function-preserving ReLU symmetry: scale the incoming weights and bias of
-    hidden layer ``layer`` by ``factors`` (> 0, one per unit) and the outgoing
-    rows of the next weight matrix by ``1 / factors``."""
+    """ReLU symmetry: multiply the incoming weights and bias of each unit in hidden layer
+    `layer` by a factor > 0 and divide its outgoing weights by the same factor.
+    The network still computes exactly the same function."""
     factors = np.asarray(factors, dtype=params[f"W{layer}"].dtype)
     assert np.all(factors > 0) and layer < n_layers(params) - 1
     p = {k: v.copy() for k, v in params.items()}
@@ -90,7 +90,7 @@ def rescale_neurons(params, layer, factors):
 
 
 def permute_neurons(params, layer, perm):
-    """Function-preserving permutation of the units of hidden layer ``layer``."""
+    # reorder the units of hidden layer `layer` (also keeps the function the same)
     p = {k: v.copy() for k, v in params.items()}
     p[f"W{layer}"] = p[f"W{layer}"][:, perm]
     p[f"b{layer}"] = p[f"b{layer}"][perm]

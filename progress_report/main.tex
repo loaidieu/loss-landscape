@@ -1,0 +1,252 @@
+\documentclass{article}
+
+
+% if you need to pass options to natbib, use, e.g.:
+%     \PassOptionsToPackage{numbers, compress}{natbib}
+% before loading neurips_2025
+
+
+% ready for submission
+\usepackage[final]{neurips_2025}
+
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc}
+\usepackage{amsmath,amssymb}
+
+\usepackage[many]{tcolorbox}
+\usepackage{empheq}
+\usetikzlibrary{shadows}
+
+\tcbset{
+  highlight math style={
+    enhanced,
+    colframe=red!60!black,
+    colback=yellow!50,
+    arc=4pt,
+    boxrule=1pt,
+    drop fuzzy shadow
+  }
+}
+
+\usepackage{amsmath,amsthm}
+\usepackage{graphicx}
+\usepackage{mdframed}
+\usepackage{minitoc}
+\setcounter{parttocdepth}{3}
+
+\newtheorem{assumption}{Assumption}
+\newtheorem{proposition}{Proposition}
+\newtheorem{condition}{Condition}
+\newtheorem{remark}{Remark}
+\newtheorem{corollary}{Corollary}
+\newtheorem{lemma}{Lemma}
+\newcommand{\idea}[1]{\textcolor{blue}{(Idea) #1}}
+
+  \newcommand{\xxcomment}[4]{\textcolor{#1}{[$^{\textsc{#2}}_{\textsc{#3}}$ #4]}}
+  \newcommand{\ElvisFix}[1]{\xxcomment{magenta}{E}{D}{#1}}
+ 
+  % \newcommand{\ElvisIssue}[1]{\xxcomment{magenta}{E}{D}{#1}}
+
+  \newcommand{\ElvisIssue}[1]{}
+
+% to compile a preprint version, e.g., for submission to arXiv, add add the
+% [preprint] option:
+%     \usepackage[preprint]{neurips_2025}
+
+
+% to compile a camera-ready version, add the [final] option, e.g.:
+%     \usepackage[final]{neurips_2025}
+
+
+% to avoid loading the natbib package, add option nonatbib:
+%    \usepackage[nonatbib]{neurips_2025}
+
+
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{xcolor}         % colors
+
+
+\graphicspath{{figures/}}
+
+\title{How Much Can We Trust Loss Landscape Plots? \\ Progress report on reproducing Li et al.\ (2018)}
+
+\author{%
+ Burhan \textit{[last name]} \quad \textit{[teammate names]}
+}
+
+\setcounter{tocdepth}{0} %% uncomment line for non-verbose ToC
+
+\begin{document}
+
+
+\maketitle
+
+\begin{abstract}
+Loss landscape plots are often used to argue that a trained network has found a flat or a sharp minimum. We are reproducing the plotting methods of Li et al.\ (2018) on an MLP trained on MNIST and a small transformer trained on a book, using 1-D interpolation, 2-D slices along normalized random directions and projections of the training path. Our results so far suggest that many features of these plots depend on how they are drawn, for example on how the directions are normalized and which contour levels are used. We also found that the paper's comparison of small and large batch training changes a lot when both models are trained to the same loss.
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+The loss of a neural network depends on all of its weights, and even our small models have more than 100,000 of them, so there is no way to look at the loss directly. A common workaround is to plot the loss along a line or on a plane that passes through the trained weights \citep{goodfellow2015qualitatively,li2018visualizing}. These plots are easy to read, and they are often used to argue that a minimum is flat, which is believed to help generalization \citep{hochreiter1997flat,keskar2017large}.
+
+The catch is that a plane is a tiny part of such a large space, so a plot only ever shows one slice of the landscape. Networks can also be rescaled without changing what they compute, and this alone can make the same network look flat or sharp \citep{dinh2017sharp}. \citet{li2018visualizing} proposed filter normalization to deal with this, and their paper is the one we are reproducing. Our goal is to understand how these plots are made and how far we can trust them.
+
+\paragraph{Main Contributions.}
+\begin{itemize}
+\item We implemented 1-D interpolation, 2-D slices with four kinds of direction normalization and PCA trajectory plots in NumPy, for an MLP and a small transformer.
+\item We compared training and validation loss around checkpoints, random and PCA directions, and different normalizations and plot settings.
+\item We repeated the paper's small vs.\ large batch experiment and found that its outcome depends on how long the large batch model is trained.
+\end{itemize}
+
+\section{Literature Review}
+\citet{goodfellow2015qualitatively} first plotted the loss on the line between the initial and the trained weights and found that it usually decreases smoothly. \citet{li2018visualizing} extended this to 2-D slices with filter-normalized random directions and used PCA to plot training paths. The link between flat minima and generalization goes back to \citet{hochreiter1997flat}. \citet{keskar2017large} tied sharp minima to large batches, while \citet{hoffer2017train} argued that large batch models mostly suffer from getting fewer updates. \citet{dinh2017sharp} showed that rescaling can change sharpness without changing the function, and \citet{andriushchenko2023modern} found that sharpness predicts generalization poorly in modern networks. Most Hessian eigenvalues are close to zero \citep{sagun2017empirical,ghorbani2019investigation}, sharpness tends to grow during training \citep{cohen2021gradient}, and even a random walk looks low dimensional under PCA \citep{antognini2018pca}. Finally, separately trained networks are usually separated by a loss barrier \citep{garipov2018loss,draxler2018essentially,frankle2020linear}, which mostly disappears once their neurons are matched up \citep{entezari2022role,ainsworth2023git}.
+
+\section{Methodology}\label{sec:method}
+To make a 2-D slice we take the trained weights $\theta^*$, pick two random Gaussian directions $\delta$ and $\eta$, and compute the loss $L(\theta^*+\alpha\delta+\beta\eta)$ on a grid with $\alpha,\beta\in[-1,1]$. Random directions do not match the scale of the weights, so Li et al.\ use filter normalization, which rescales the part of the direction going into each neuron to the norm of that neuron's weights. We compare it with no normalization, one scale for the whole network (global) and one scale per layer (layer). For 1-D interpolation we plot $L((1-\alpha)\theta_A+\alpha\theta_B)$ between two networks. For trajectory plots we save a checkpoint every epoch, run PCA on the differences to the final checkpoint and project all checkpoints onto the first two components. Since judging a plot by eye is subjective, we also measure the curvature $\kappa = d^\top H d$ of a slice at its center, averaged over 5 to 10 directions.
+
+Our models are an MLP with two hidden layers of 128 units, trained on MNIST \citep{lecun1998gradient} to 98.3\% validation accuracy, and a 2-layer transformer \citep{vaswani2017attention} that predicts the next character of Newton's \emph{Opticks}. All losses are computed on fixed subsets of the training and validation data, so plots from different runs can be compared. Everything, including backpropagation, is written in NumPy and runs on a laptop CPU. The full settings are in Appendix~\ref{app:setup}.
+
+\section{Experimental Results}\label{sec:results}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_slices.pdf}
+\caption{Training and validation loss on the same filter-normalized random plane around the final MLP (a, b) and the final transformer (c, d), with the same log contour levels for both panels of a model. The cross marks the checkpoint and the circle the lowest point on the grid.}
+\label{fig:slices}
+\end{figure}
+
+\subsection{Training and validation loss around checkpoints}
+In Figure~\ref{fig:slices}, both minima of the transformer are at the checkpoint, but the validation minimum of the MLP is slightly off-center. One plane could be a coincidence, so we repeated this along five directions (Appendix~\ref{app:extra}). The validation minimum of the final MLP was off-center in all five, and its validation loss was about 2.4 times more curved than its training loss. For the transformer, the curvature grew from 2.6 to 43 during training, which matches the progressive sharpening described by \citet{cohen2021gradient}. Our 1-D interpolations from the initial to the final weights decrease smoothly for both models, as in \citet{goodfellow2015qualitatively}, and are shown in the appendix.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_norm_scale.pdf}
+\caption{Top: the same slice of the final MLP with four normalizations, using the same random seed and contour levels. Bottom: one filter-normalized slice drawn with different plot settings.}
+\label{fig:normscale}
+\end{figure}
+
+\subsection{Normalization and plot settings}
+The top row of Figure~\ref{fig:normscale} shows the same MLP slice with each normalization. Without normalization the loss explodes almost immediately, so all we see is a dot, while the other three give smooth bowls of different widths. To compare them more objectively, we built networks that compute exactly the same function as the trained one but have rescaled weights, and checked whether the curvature stays the same (Table~\ref{tab:sym} in the appendix). Filter normalization handles rescaling a whole layer, and it is the only one that handles rescaling the query and key dimensions of the transformer. When every ReLU neuron gets its own factor, however, it does even worse than no normalization.
+
+The bottom row shows a single slice drawn in four ways. With linear contour levels the minimum looks like a wide flat basin, with log levels it looks like a narrow bowl, and with clipped colors it looks like a plateau with steep walls. Because of this, we now always use the same levels and ranges when we compare plots.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_traj.pdf}
+\caption{Training path of the MLP (dot: start, star: end). (a) PCA plane with training loss contours. (b) A random plane; note the scale. (c) Part of each checkpoint's movement outside the plane. (d) Real training loss of each checkpoint and the contour value under its projection.}
+\label{fig:traj}
+\end{figure}
+
+\subsection{Random vs.\ PCA directions}
+Figure~\ref{fig:traj} shows the training path of the MLP on two planes. On a random plane the whole path is smaller than 0.015 in each direction and would be invisible at the usual scale. This is because a random direction is almost orthogonal to the path. The PCA plane looks much nicer and explains 80\% of the variance, but a random walk of the same length already reaches 76\% \citep{antognini2018pca}. After epoch 15, more than 90\% of each checkpoint's movement lies outside the plane, so late training is mostly missing from the picture. What surprised us most is panel (d). The contour under a projected checkpoint is not the real loss of that checkpoint, and early in training it shows a loss about 4 times too low. The transformer's PCA plane looked very similar, with 87\% of the variance against 76\% for a random walk.
+
+\subsection{Small vs.\ large batch}
+\citet{li2018visualizing} report that small batch training finds flatter minima than large batch training. After 30 epochs our batch 4096 model did look about 20 times sharper than the batch 64 model, but it had only received 420 updates instead of 25,800, and its training loss was still 13 to 69 times higher. When we trained it for longer, its curvature dropped together with its loss (Appendix~\ref{app:batch}), which fits the argument of \citet{hoffer2017train}. Compared at the same training loss, small batch is still flatter and slightly more accurate, so the main claim of the paper holds, but the gap shrinks to 3 to 4 times. We did not see the flip that the paper reports for unnormalized directions with weight decay.
+
+\paragraph{Reproducibility.} All seeds are fixed, and a single script retrains every model and recreates all figures and tables from saved results in about two hours on a laptop CPU (Appendix~\ref{app:setup}).
+
+\section{Concluding Remarks}\label{sec:concl}
+We now have a tested implementation and first results for all planned experiments on both models. The main thing we have learned is that loss landscape plots are useful but easy to over-interpret. Normalization only removes some of the scale effects, the contour levels change how wide a minimum looks, and trajectory plots leave out most of late training. Two training setups should also only be compared once both are trained equally far. Along the way we found a few bugs that silently changed our numbers (Appendix~\ref{app:pitfalls}), so we now check the numbers behind every plot.
+
+\paragraph{Limitations and Future Work.} Every plot here is a slice through a single point and should not be read as the full loss landscape. We also used only a few random directions, one training seed per setting and small models. For the final report we plan to use three seeds, finer grids for the transformer and the largest Hessian eigenvalues as a comparison to random directions, and to try matching up the neurons of separately trained networks for the optional extension.
+
+\bibliographystyle{plainnat}\bibliography{bib.bib}
+
+\appendix
+
+\section{Training and evaluation details}\label{app:setup}
+\textbf{MLP.} 784--128--128--10 with ReLU (118,282 parameters), trained with SGD (momentum 0.9, learning rate 0.05, divided by 10 after epochs 15 and 25) for 30 epochs with batch size 64 and weight decay $5\cdot10^{-4}$. For the batch experiment we also trained with batch size 4096 and without weight decay. We split the 60,000 MNIST training images into 55,000 for training and 5,000 for validation, and did not use the test set.
+
+\textbf{Transformer.} Two pre-LayerNorm blocks \citep{xiong2020layer} with width 64, 4 attention heads, MLP width 256, context length 64 and GELU (115,931 parameters). We trained it with AdamW (learning rate $3\cdot10^{-3}$ with a cosine schedule, weight decay 0.1) for 3,000 steps with batch size 32. The text is Newton's \emph{Opticks} from Project Gutenberg (public domain, 91 different characters). The first 90\% is used for training and the last 10\% for validation.
+
+\textbf{Evaluation.} All plots use the same 5,000 training and 5,000 validation images for the MLP, and the same 128 windows of 64 characters from each split for the transformer. The 2-D grids have $31\times31$ points for the MLP and $17\times17$ for the transformer. We compute the curvature as $\kappa \approx d^\top\big(\nabla L(\theta^*+\varepsilon d)-\nabla L(\theta^*-\varepsilon d)\big)/2\varepsilon$, starting from a relative step of $10^{-7}$ and dividing it by 10 until two steps in a row agree. Like the paper, we do not perturb biases and LayerNorm parameters.
+
+\textbf{Code and compute.} We only used NumPy, SciPy and Matplotlib. JAX was allowed, but we did not have it when we started, so we wrote backpropagation by hand and checked it against finite differences. The code has 14 unit tests. All seeds are fixed and \texttt{scripts/run\_all.sh} reruns everything. On a laptop CPU the MLP experiments take about 20 minutes, the longer large batch runs about 15 minutes and the transformer about 75 minutes.
+
+\section{More results}\label{app:extra}
+Figure~\ref{fig:interp} shows the 1-D interpolations. From the initial to the final weights the loss goes down smoothly for both models. For the MLP, the training loss keeps dropping a little after $\alpha=1$. We think this is caused by weight decay, but we have not checked it yet. Between two MLPs trained from different seeds there is a large barrier: the training loss rises to 1.08 and the validation accuracy drops to 81.4\%. This is the starting point for the optional extension. Table~\ref{tab:sym} gives the curvature ratios for the rescaled networks of Section~4.2, and Table~\ref{tab:tv} gives the training and validation results over five directions from Section~4.1.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_interp.pdf}
+\caption{1-D interpolation from the initial to the final weights (a, b) and between two MLPs trained from different seeds (c). Note the log scale in (a) and (c).}
+\label{fig:interp}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\caption{Mean curvature of a rescaled network divided by that of the original. Both compute the same function, so a value of 1 means the normalization fully removes the rescaling. We used 8 directions for the MLP and 4 for the transformer.}
+\label{tab:sym}
+\begin{tabular}{lcccc}
+\toprule
+Rescaling that keeps the function & none & global & layer & filter \\
+\midrule
+MLP, one factor per layer & 60.5 & 699 & \textbf{1} & \textbf{1} \\
+MLP, a different factor per neuron & 4.45 & 19.8 & 28.4 & 6.44 \\
+Transformer, query/key dimensions & 1.09 & 1.69 & 1.41 & \textbf{1} \\
+Transformer, value/output dimensions & 1.39 & 1.59 & 1.70 & 1.27 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Training vs.\ validation loss around checkpoints along 5 filter-normalized directions (mean $\pm$ s.d.). $|\alpha^*|$ is the distance of the minimum from the checkpoint, ``val.\ drop'' is how much lower the validation minimum is than the checkpoint's validation loss, and $\kappa$ is the curvature at the checkpoint.}
+\label{tab:tv}
+\begin{tabular}{lccccc}
+\toprule
+Checkpoint & $|\alpha^*_{\text{train}}|$ & $|\alpha^*_{\text{val}}|$ & val.\ drop (\%) & $\kappa_{\text{train}}$ & $\kappa_{\text{val}}$ \\
+\midrule
+MLP, epoch 1 & 0.055{\scriptsize$\pm$0.029} & 0.035{\scriptsize$\pm$0.03} & 0.26{\scriptsize$\pm$0.23} & 0.414{\scriptsize$\pm$0.057} & 0.429{\scriptsize$\pm$0.043} \\
+MLP, epoch 5 & 0.05{\scriptsize$\pm$0.035} & 0.095{\scriptsize$\pm$0.043} & 1.1{\scriptsize$\pm$0.85} & 0.305{\scriptsize$\pm$0.035} & 0.337{\scriptsize$\pm$0.023} \\
+MLP, epoch 15 & 0.065{\scriptsize$\pm$0.041} & 0.06{\scriptsize$\pm$0.058} & 0.58{\scriptsize$\pm$0.69} & 0.166{\scriptsize$\pm$0.035} & 0.214{\scriptsize$\pm$0.026} \\
+MLP, epoch 30 & 0.005{\scriptsize$\pm$0.01} & 0.075{\scriptsize$\pm$0.042} & 0.61{\scriptsize$\pm$0.58} & 0.062{\scriptsize$\pm$0.0086} & 0.15{\scriptsize$\pm$0.024} \\
+\midrule
+Transf., step 250 & 0.03{\scriptsize$\pm$0.01} & 0.03{\scriptsize$\pm$0.01} & 0.048{\scriptsize$\pm$0.046} & 2.55{\scriptsize$\pm$0.22} & 2.5{\scriptsize$\pm$0.27} \\
+Transf., step 1000 & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 26.1{\scriptsize$\pm$4.8} & 24{\scriptsize$\pm$5.4} \\
+Transf., step 3000 & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 0{\scriptsize$\pm$0} & 43.5{\scriptsize$\pm$7.7} & 48.1{\scriptsize$\pm$13} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Small vs.\ large batch in more detail}\label{app:batch}
+We trained the batch 4096 MLP for 30 to 960 epochs, keeping the shape of the learning rate schedule (Figure~\ref{fig:budget}). The runs we use for the matched comparison are 960 epochs with weight decay and 384 without, which end within 6\% and 2\% of the batch 64 training loss (Table~\ref{tab:batch}). One thing we did not expect is that, with weight decay, the matched large batch model ends up with smaller weights than the small batch one (11.7 vs.\ 15.4). The paper explains its flip with the opposite, so in our setup that explanation depends on how long the models are trained. Also, the batch 64 model without weight decay is very flat and quite accurate, but it has the highest validation loss, because its large weights make its few mistakes very confident.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_budget.pdf}
+\caption{Batch 4096 MLPs trained for 30 to 960 epochs, compared with the batch 64 runs (dashed lines). The stars mark the runs whose training loss matches the batch 64 run.}
+\label{fig:budget}
+\end{figure}
+
+\begin{table}[h]
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\caption{Final MLPs. $\kappa$ is the mean $\pm$ s.d.\ over 10 random directions, without normalization (raw) and with filter normalization.}
+\label{tab:batch}
+\begin{tabular}{lccccccc}
+\toprule
+Run & steps & train loss & val.\ loss & val.\ acc.\ (\%) & $\|\theta\|$ & $\kappa$ raw & $\kappa$ filter \\
+\midrule
+batch 64, wd & 25,800 & 0.0055 & 0.066 & 98.30 & 15.4 & 14.3{\scriptsize$\pm$1.4} & 0.062{\scriptsize$\pm$0.010} \\
+batch 4096, wd, 30 ep. & 420 & 0.0726 & 0.122 & 96.22 & 22.8 & 152{\scriptsize$\pm$31} & 1.43{\scriptsize$\pm$0.38} \\
+batch 4096, wd, 960 ep. & 13,440 & 0.0058 & 0.081 & 97.78 & 11.7 & 78{\scriptsize$\pm$14} & 0.189{\scriptsize$\pm$0.033} \\
+\midrule
+batch 64, no wd & 25,800 & 0.0010 & 0.167 & 97.62 & 48.4 & 2.09{\scriptsize$\pm$0.29} & 0.074{\scriptsize$\pm$0.012} \\
+batch 4096, no wd, 30 ep. & 420 & 0.0694 & 0.123 & 96.24 & 24.0 & 152{\scriptsize$\pm$31} & 1.57{\scriptsize$\pm$0.43} \\
+batch 4096, no wd, 384 ep. & 5,376 & 0.0010 & 0.133 & 97.24 & 26.2 & 23.6{\scriptsize$\pm$3.6} & 0.293{\scriptsize$\pm$0.054} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Bugs we ran into}\label{app:pitfalls}
+We found three bugs that changed our results without causing any errors. First, the random directions used the same random number stream as the model initialization, so the first ``random'' direction was actually the initial weights. We noticed this because its cosine similarity with the weights was far too high. Second, computing the curvature with a step of $10^{-4}$ gave completely wrong values for the ReLU MLP (2.30 instead of 0.116), because some ReLUs switch on or off within the step. Third, even a step of $10^{-7}$ was not always small enough. For the large batch models that we trained for a long time it gave a curvature of about 2,300 instead of 24, and it also inflated two values in Table~\ref{tab:sym}. We now shrink the step until two steps in a row agree, and each of these bugs has its own test.
+
+\input{checklist}
+
+\end{document}
