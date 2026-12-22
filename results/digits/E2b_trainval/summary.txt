@@ -1,0 +1,8 @@
+epoch 1    train L(0)=0.1891  |alpha*|=0.075±0.000  drop=2.02±0.76%  kappa=1.314±0.42
+epoch 1    val   L(0)=0.2388  |alpha*|=0.085±0.037  drop=2.40±1.36%  kappa=1.267±0.55
+epoch 5    train L(0)=0.0123  |alpha*|=0.015±0.012  drop=0.66±0.60%  kappa=0.3523±0.075
+epoch 5    val   L(0)=0.0880  |alpha*|=0.055±0.043  drop=1.89±1.87%  kappa=0.6908±0.25
+epoch 30   train L(0)=0.0027  |alpha*|=0.000±0.000  drop=0.00±0.00%  kappa=0.1065±0.017
+epoch 30   val   L(0)=0.0701  |alpha*|=0.060±0.037  drop=1.36±1.70%  kappa=0.5494±0.21
+epoch 60   train L(0)=0.0026  |alpha*|=0.000±0.000  drop=0.00±0.00%  kappa=0.09845±0.017
+epoch 60   val   L(0)=0.0719  |alpha*|=0.045±0.033  drop=1.43±1.81%  kappa=0.5435±0.2

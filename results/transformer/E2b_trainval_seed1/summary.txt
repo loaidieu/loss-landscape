@@ -1,0 +1,6 @@
+step 250   train L(0)=2.1995  |alpha*|=0.025±0.016  drop=0.03±0.03%  kappa=2.057±0.33
+step 250   val   L(0)=2.3050  |alpha*|=0.025±0.016  drop=0.04±0.03%  kappa=2.049±0.3
+step 1000  train L(0)=1.4236  |alpha*|=0.000±0.000  drop=0.00±0.00%  kappa=21.67±2.2
+step 1000  val   L(0)=1.7277  |alpha*|=0.000±0.000  drop=0.00±0.00%  kappa=20.13±2.2
+step 3000  train L(0)=1.1792  |alpha*|=0.000±0.000  drop=0.00±0.00%  kappa=40.22±4.1
+step 3000  val   L(0)=1.5113  |alpha*|=0.000±0.000  drop=0.00±0.00%  kappa=43.54±6.3
