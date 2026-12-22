@@ -3,3 +3,11 @@ data/mnist/
 __pycache__/
 .pytest_cache/
 *.pyc
+
+# reports stay on our own computers
+/report/
+/progress_report/
+/final_report/
+/report.zip
+/progress_report.zip
+/final_report.zip

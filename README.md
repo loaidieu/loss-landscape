@@ -46,7 +46,6 @@ Apple Silicon and the results are still correct.
 | `scripts/experiments/` | one script per experiment |
 | `scripts/report/` | figures and tables for the reports |
 | `results/` | saved numbers and figures of every experiment |
-| `progress_report/`, `report/` | LaTeX of the progress report and an earlier draft |
 | `src/`, `checkpoints/` | our first version of the MLP experiments, in PyTorch |
 | `tests/` | tests |
 
